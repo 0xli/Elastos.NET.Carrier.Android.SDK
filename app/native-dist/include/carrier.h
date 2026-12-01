@@ -163,6 +163,15 @@ extern "C" {
  */
 #define CARRIER_AGENTNET_PROTO_VERSION      1
 #define CARRIER_AGENTNET_PROTO_VERSION_APP_ACK 2
+/**
+ * Version 3: 2 plus mailbox permits (spec mailbox-permits v1.1). The SDK
+ * holds and issues permits by itself, so it advertises 3 whenever the app
+ * advertises 2; an app that leaves the version at 1 (no text ACKs) stays at
+ * 1, since 3 >= 2 would make JS peers expect ACKs. A friend at 3 gets
+ * permits over the live session; every other friend gets them as an
+ * Express item.
+ */
+#define CARRIER_AGENTNET_PROTO_VERSION_MAILBOX 3
 
 /** Seconds without a transport receipt before a message is re-sent through Express. */
 #define CARRIER_RECEIPT_TIMEOUT_SECONDS     30
@@ -1078,16 +1087,92 @@ CARRIER_API
 int carrier_run(Carrier *carrier, int interval);
 
 /**
- * Pull the offline (Express) mailbox now on every configured Express node.
- * Any thread; calls are coalesced (the pull in progress plus at most one
- * queued). 0 on success; -1 otherwise, see carrier_get_error()
- * (ERROR_NOT_EXIST when no Express node is configured).
+ * \~English
+ * Tell the Carrier node that the device's network changed: Wi-Fi to mobile
+ * data or back, a new address, or a network again after none.
+ *
+ * On its next loop the node makes its UDP socket again (on the same port when
+ * it can) and contacts the bootstrap nodes and TCP relays again, instead of
+ * waiting to find out it is cut off. The node also does this by itself while
+ * it is not connected, and when the system has taken its UDP socket away.
+ *
+ * Safe to call from any thread, as often as the network changes.
+ *
+ * @param
+ *      carrier     [in] A handle identifying the Carrier node instance.
+ */
+CARRIER_API
+void carrier_network_changed(Carrier *carrier);
+
+/**
+ * Ask the run loop to disconnect and pause networking, or reconnect and
+ * resume. The Carrier handle, friends, and identity remain valid. A
+ * suspended node does not poll Express, so resume it on a wake push.
+ * May be called from any thread.
+ */
+CARRIER_API
+void carrier_set_network_suspended(Carrier *carrier, bool suspended);
+
+/**
+ * \~English
+ * Send a message to a friend over the live session only.
+ *
+ * Unlike carrier_send_friend_message(), the message is never parked on an
+ * Express node, neither when the friend is offline nor later for want of a
+ * receipt, and no receipt is reported. For frames tied to a live session
+ * (file-transfer offers, data and replies), which are stale by the time an
+ * offline mailbox is pulled; the sender's own retries cover a loss.
+ *
+ * @param
+ *      carrier     [in] A handle identifying the Carrier node instance.
+ * @param
+ *      to          [in] The target id (userid or userid@extension).
+ * @param
+ *      message     [in] The message content.
+ * @param
+ *      len         [in] The message length in bytes.
+ *
+ * @return
+ *      0 if the message went out over the session. -1 otherwise (the friend
+ *      is not connected, or an error), with the code from carrier_get_error().
+ */
+/**
+ * \~English
+ * Pull the offline (Express) mailbox now, on every configured Express node,
+ * instead of waiting for the regular pull timer. For an application that is
+ * told out of band that mail is waiting (a doorbell, a push).
+ *
+ * May be called from any thread. It only queues the pull; messages and friend
+ * requests arrive through the usual callbacks on the carrier thread. Calls
+ * are coalesced: at most the pull in progress plus one queued behind it, so
+ * calling it for every notification is fine.
+ *
+ * @param
+ *      carrier     [in] A handle to the Carrier node instance.
+ *
+ * @return
+ *      0 if a pull is queued (or one already was).
+ *      Otherwise -1, and a specific error code can be retrieved by calling
+ *      carrier_get_error(): ERROR_NOT_EXIST if no Express node is configured.
  */
 CARRIER_API
 int carrier_express_pull_now(Carrier *carrier);
 
-/** Suspend or resume networking without destroying the Carrier instance. */
-void carrier_set_network_suspended(Carrier *carrier, bool suspended);
+/**
+ * \~English
+ * Mailbox registry base URL (spec mailbox-permits v1.1): where this node
+ * keeps its signed snapshot (GET/PUT <url>/r/<userid>). The default is
+ * "https://registry.beagle.chat"; NULL or "" turns registry I/O off (permits
+ * are still issued and held). Call after carrier_new(), before carrier_run().
+ *
+ * @return 0, or -1 with ERROR_INVALID_ARGS (NULL carrier, or not an http(s) URL).
+ */
+CARRIER_API
+int carrier_set_mailbox_registry(Carrier *carrier, const char *url);
+
+CARRIER_API
+int carrier_send_friend_message_live(Carrier *carrier, const char *to,
+                                     const void *message, size_t len);
 
 /******************************************************************************
  * Internal node information
@@ -1569,6 +1654,27 @@ int carrier_accept_friend(Carrier *carrier, const char *userid);
  */
 CARRIER_API
 int carrier_remove_friend(Carrier *carrier, const char *userid);
+
+/**
+ * \~English
+ * Flags for carrier_remove_friend_ex(). Reserved for a later version (the
+ * removed-you notice, which would be sent unless SILENT is given); in this
+ * version both 0 and CARRIER_REMOVE_FRIEND_SILENT remove silently.
+ */
+#define CARRIER_REMOVE_FRIEND_SILENT            0x1u
+
+/**
+ * \~English
+ * carrier_remove_friend() with flags (see CARRIER_REMOVE_FRIEND_SILENT).
+ * Unknown flags are refused with ERROR_INVALID_ARGS.
+ *
+ * Like carrier_remove_friend(), it also raises the mailbox floor for the
+ * removed user in this node's registry snapshot (spec mailbox-permits v1.1),
+ * so Express refuses their offline messages from then on, with
+ * ERROR_NOT_FRIEND on their side. The registry update is queued and retried.
+ */
+CARRIER_API
+int carrier_remove_friend_ex(Carrier *carrier, const char *userid, uint32_t flags);
 
 /******************************************************************************
  * Application transactions between friends
@@ -2232,6 +2338,14 @@ int carrier_get_groups(Carrier *carrier, CarrierIterateGroupCallback *callback,
  * Bad flat buffer.
  */
 #define ERROR_BAD_FLATBUFFER                       0x23
+
+/**
+ * \~English
+ * The recipient's Express mailbox refused the message: the recipient removed
+ * this node as a friend (an authenticated 403 from the Express node). The
+ * message was not stored on any node. Never retried on another node.
+ */
+#define ERROR_NOT_FRIEND                           0x24
 
 /**
  * \~English

@@ -28,4 +28,15 @@ public class GeneralException extends CarrierException {
 	public int getFacility() {
 		return FACILITY_GENERAL;
 	}
+
+	/** ERROR_NOT_FRIEND (0x24, carrier.h): the recipient's mailbox refused the message. */
+	public static final int ERROR_NOT_FRIEND = 0x24;
+
+	/** The full code, CARRIER_GENERAL_ERROR(ERROR_NOT_FRIEND) = 0x81000024. */
+	public static final int NOT_FRIEND = 0x80000000 | (FACILITY_GENERAL << 24) | ERROR_NOT_FRIEND;
+
+	/** True for the "no longer a friend" refusal (mailbox permits). */
+	public static boolean isNotFriend(int errorCode) {
+		return errorCode == NOT_FRIEND;
+	}
 }

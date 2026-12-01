@@ -692,6 +692,12 @@ static
 void messageReceiptCallback(uint32_t msgid, CarrierReceiptState state, void *context)
 {
     jobject jstate;
+    jclass jclazz;
+    jmethodID withError;
+    /* The reason for an Error receipt is only valid inside this callback
+     * (mailbox permits: ERROR_NOT_FRIEND when the recipient's mailbox refused
+     * it), so read it before anything else can touch the thread's error. */
+    int err = (state == CarrierReceipt_Error) ? carrier_get_error() : 0;
 
     ARG(context, 0, JNIEnv*, env);
     ARG(context, 1, jobject, jhandler);
@@ -702,7 +708,21 @@ void messageReceiptCallback(uint32_t msgid, CarrierReceiptState state, void *con
         return;
     }
 
-    if (!callVoidMethod(env, NULL, jhandler, "onReceipt",
+    /* FriendMessageReceiptHandlerEx gets the error code; a plain
+     * FriendMessageReceiptHandler (lambdas included) gets the old call. */
+    withError = NULL;
+    jclazz = (*env)->GetObjectClass(env, jhandler);
+    if (jclazz) {
+        withError = (*env)->GetMethodID(env, jclazz, "onReceipt",
+                                        "(J"_W("ReceiptState;I)V"));
+        if (!withError && (*env)->ExceptionCheck(env))
+            (*env)->ExceptionClear(env);
+        (*env)->DeleteLocalRef(env, jclazz);
+    }
+
+    if (withError) {
+        (*env)->CallVoidMethod(env, jhandler, withError, (jlong)msgid, jstate, (jint)err);
+    } else if (!callVoidMethod(env, NULL, jhandler, "onReceipt",
                         "(J"_W("ReceiptState;)V"), (jlong)msgid, jstate)) {
         logE("Call method 'void onReceipt(Long, ReceiptState)' error");
     }
