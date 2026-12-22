@@ -1219,6 +1219,26 @@ static jboolean expressPullNow(JNIEnv *env, jobject thiz)
     return JNI_TRUE;
 }
 
+static jstring getExpressStatus(JNIEnv *env, jobject thiz)
+{
+    HandlerContext *hc = getContext(env, thiz);
+    char buf[2048];
+    int rc;
+
+    if (!hc || !hc->nativeCarrier) {
+        setErrorCode(CARRIER_GENERAL_ERROR(ERROR_WRONG_STATE));
+        return NULL;
+    }
+
+    rc = carrier_get_express_status(hc->nativeCarrier, buf, sizeof(buf));
+    if (rc < 0) {
+        setErrorCode(carrier_get_error());
+        return NULL;
+    }
+    buf[sizeof(buf) - 1] = 0;
+    return (*env)->NewStringUTF(env, buf);
+}
+
 static JNINativeMethod gMethods[] = {
         /* AgentNet proto v2 */
         {"identity_sign",           "([B)[B",                                     (void *) identitySign        },
@@ -1237,6 +1257,7 @@ static JNINativeMethod gMethods[] = {
         {"native_kill",        "()V",                              (void *) carrierKill        },
         {"native_set_network_suspended", "(Z)V",                    (void *) setNetworkSuspended },
         {"native_express_pull_now", "()Z",                          (void *) expressPullNow     },
+        {"get_express_status", "()"_J("String;"),                  (void *) getExpressStatus   },
         {"get_address",        "()"_J("String;"),                  (void *) getAddress         },
         {"get_node_id",        "()"_J("String;"),                  (void *) getNodeId          },
         {"create_identity_auth_proof", "([B[B)[B",                 (void *) createIdentityAuthProof },

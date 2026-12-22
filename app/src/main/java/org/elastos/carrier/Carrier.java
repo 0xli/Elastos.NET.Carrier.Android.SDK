@@ -126,6 +126,10 @@ public class Carrier {
 			carrier.handler.onFriendMessage(carrier, from, message, timestamp, isOffline);
 		}
 
+		boolean onFriendOfflineMessage(Carrier carrier, String from, byte[] message, Date timestamp) {
+			return carrier.handler.onFriendOfflineMessage(carrier, from, message, timestamp);
+		}
+
 		void onFriendInviteRequest(Carrier carrier, String from, String data) {
 			carrier.handler.onFriendInviteRequest(carrier, from, data);
 		}
@@ -351,6 +355,7 @@ public class Carrier {
 	private native void  native_kill();
 	private native void native_set_network_suspended(boolean suspended);
 	private native boolean native_express_pull_now();
+	private native String get_express_status();
 
 	private native String get_address();
 	private native String get_node_id();
@@ -581,6 +586,23 @@ public class Carrier {
 			throw CarrierException.fromErrorCode(0x8100000F, "Carrier instance was killed");
 		if (!native_express_pull_now())
 			throw CarrierException.fromErrorCode(get_error_code());
+	}
+
+	/**
+	 * Express (offline mailbox) status for diagnostics: per node the watermark
+	 * and last pull, the on-disk inbox (count, bytes), and since start the
+	 * messages handed out / taken / refused. A line starting "ERROR:" means a
+	 * store can not be written.
+	 *
+	 * @throws CarrierException when the instance was killed.
+	 */
+	public synchronized String getExpressStatus() throws CarrierException {
+		if (didKill)
+			throw CarrierException.fromErrorCode(0x8100000F, "Carrier instance was killed");
+		String status = get_express_status();
+		if (status == null)
+			throw CarrierException.fromErrorCode(get_error_code());
+		return status;
 	}
 
 	/**

@@ -168,6 +168,26 @@ public interface CarrierHandler extends GroupHandler {
 	void onFriendMessage(Carrier carrier, String from, byte[] message, Date timestamp, boolean isOffline);
 
 	/**
+	 * An offline message pulled from an Express node. The core keeps it on
+	 * disk until this returns true.
+	 *
+	 * Return true only once the message (and any file it carries) is stored,
+	 * or dropped on purpose (a duplicate, a blocked sender). Return false when
+	 * it could not be stored: the core hands it out again later (1, 2, 4...
+	 * minutes, at most 1 h), with the same sender and timestamp. A re-delivery
+	 * must be deduplicated on sender + timestamp + content.
+	 *
+	 * Called on the carrier thread, like onFriendMessage. The default keeps
+	 * the old behaviour: onFriendMessage(..., true) and "stored".
+	 *
+	 * @return true if stored (the core deletes its copy), false to have it again
+	 */
+	default boolean onFriendOfflineMessage(Carrier carrier, String from, byte[] message, Date timestamp) {
+		onFriendMessage(carrier, from, message, timestamp, true);
+		return true;
+	}
+
+	/**
 	 * The callback function to process the friend invite request.
 	 *
 	 * @param

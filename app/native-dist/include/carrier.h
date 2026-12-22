@@ -979,6 +979,58 @@ typedef struct CarrierCallbacks {
      * Group related callbacks.
      */
     CarrierGroupCallbacks group_callbacks;
+
+    /**
+     * \~English
+     * An application-defined function that takes an offline (Express)
+     * message from a friend and says whether it kept it.
+     *
+     * The core keeps every pulled offline message on disk until it is
+     * taken. Return true once the message is stored (or the application
+     * decided to drop it): the core then forgets it. Return false when it
+     * could not be stored: the core keeps it and calls again later, after
+     * 1, 2, 4... minutes (at most an hour) and not before newer messages.
+     * A message refused at least 3 times, the first time over 30 days ago,
+     * is dropped; one the application has never been given is never
+     * dropped. If the process ends before this returns, the message is
+     * delivered again by the next run (at once the first time; a further
+     * run ending the same way counts as a refusal). A message handed out 5
+     * times in a row without an answer (the application crashes on it) is
+     * set aside on disk, not delivered again, and reported by
+     * carrier_get_express_status.
+     *
+     * A message can therefore arrive more than once, always with the same
+     * from, timestamp and content. Deduplicate on all three: two different
+     * messages from one sender can carry the same timestamp (posted to two
+     * Express nodes in the same microsecond).
+     *
+     * When this is NULL, offline messages go to friend_message with offline
+     * set to true, and count as taken when it returns (re-deliveries after a
+     * crash reach friend_message too).
+     *
+     * Offline friend requests are kept on disk the same way, until
+     * friend_request has returned.
+     *
+     * @param
+     *      carrier     [in] A handle to the Carrier node instance.
+     * @param
+     *      from        [in] The user id from who send the message.
+     * @param
+     *      msg         [in] The message content.
+     * @param
+     *      len         [in] The message length in bytes.
+     * @param
+     *      timestamp   [in] The Express timestamp of the message, the same
+     *                       value friend_message gets for it.
+     * @param
+     *      context     [in] The application defined context data.
+     *
+     * @return
+     *      true if the message was taken, false to have it again later.
+     */
+    bool (*friend_offline_message)(Carrier *carrier, const char *from,
+                                   const void *msg, size_t len,
+                                   int64_t timestamp, void *context);
 } CarrierCallbacks;
 
 /**
@@ -1157,6 +1209,31 @@ void carrier_set_network_suspended(Carrier *carrier, bool suspended);
  */
 CARRIER_API
 int carrier_express_pull_now(Carrier *carrier);
+
+/**
+ * \~English
+ * A few lines of text about offline messages, for diagnostics: per Express
+ * node the watermark (newest timestamp acknowledged, with its UTC time) and
+ * the last good pull; how many offline messages are kept on disk until the
+ * application has taken them (see friend_offline_message), how many friend
+ * requests wait, and how many messages are held for senders who are not
+ * friends yet. A line starting "ERROR:" means a store can not be written:
+ * nothing new is acknowledged to the nodes (or delivered) until it can.
+ *
+ * @param
+ *      carrier     [in] A handle to the Carrier node instance.
+ * @param
+ *      buf         [out] The buffer for the text, NUL-terminated.
+ * @param
+ *      len         [in] The buffer size; 2048 bytes are plenty. Longer
+ *                       text is cut at len - 1.
+ *
+ * @return
+ *      The length of the text, or -1 (carrier_get_error(): ERROR_NOT_EXIST
+ *      if no Express node is configured).
+ */
+CARRIER_API
+int carrier_get_express_status(Carrier *carrier, char *buf, size_t len);
 
 /**
  * \~English

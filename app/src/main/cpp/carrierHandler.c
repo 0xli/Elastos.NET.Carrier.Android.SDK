@@ -417,6 +417,71 @@ void cbOnFriendMessage(Carrier* carrier, const char* friendId, const void* messa
     (*hc->env)->DeleteLocalRef(hc->env, jmessage);
 }
 
+/*
+ * Offline message pulled from Express. The core keeps its copy on disk until
+ * this returns true, so the Java side must answer true only once the message
+ * is stored (or dropped on purpose). False, a missing method or a Java
+ * exception all mean "not stored": the core hands it out again later.
+ */
+static
+bool cbOnFriendOfflineMessage(Carrier* carrier, const char* friendId, const void* message,
+                              size_t length, int64_t timestamp, void* context)
+{
+    HandlerContext* hc = (HandlerContext*)context;
+    jstring jfriendId;
+    jbyteArray jmessage;
+    jobject jdate;
+    jboolean stored = JNI_FALSE;
+
+    assert(carrier);
+    assert(friendId);
+    assert(message);
+    assert(carrier == hc->nativeCarrier);
+    assert(hc->env);
+
+    jfriendId = (*hc->env)->NewStringUTF(hc->env, friendId);
+    if (!jfriendId) {
+        logE("New Java String object error");
+        (*hc->env)->ExceptionClear(hc->env);
+        return false;
+    }
+    jmessage = (*hc->env)->NewByteArray(hc->env, length);
+    if (!jmessage) {
+        logE("New Java byte array error");
+        (*hc->env)->ExceptionClear(hc->env);
+        (*hc->env)->DeleteLocalRef(hc->env, jfriendId);
+        return false;
+    }
+    (*hc->env)->SetByteArrayRegion(hc->env, jmessage, 0, length, (jbyte *)message);
+
+    if (!newJavaDate(hc->env, timestamp, &jdate)) {
+        logE("New java Date object error");
+        (*hc->env)->ExceptionClear(hc->env);
+        (*hc->env)->DeleteLocalRef(hc->env, jfriendId);
+        (*hc->env)->DeleteLocalRef(hc->env, jmessage);
+        return false;
+    }
+
+    if (!callBooleanMethod(hc->env, hc->clazz, hc->callbacks,
+                           "onFriendOfflineMessage",
+                           "("_W("Carrier;")_J("String;[B")"Ljava/util/Date;)Z",
+                           &stored, hc->carrier, jfriendId, jmessage, jdate)) {
+        logE("Call Carrier.Callbacks.onFriendOfflineMessage error");
+        stored = JNI_FALSE;
+    }
+    if ((*hc->env)->ExceptionCheck(hc->env)) {
+        logE("Carrier.Callbacks.onFriendOfflineMessage threw: not stored, the core keeps it");
+        (*hc->env)->ExceptionDescribe(hc->env);
+        (*hc->env)->ExceptionClear(hc->env);
+        stored = JNI_FALSE;
+    }
+
+    (*hc->env)->DeleteLocalRef(hc->env, jfriendId);
+    (*hc->env)->DeleteLocalRef(hc->env, jmessage);
+    (*hc->env)->DeleteLocalRef(hc->env, jdate);
+    return stored == JNI_TRUE;
+}
+
 static
 void cbOnFriendInviteRquest(Carrier* carrier, const char* from, const char *bundle,
                             const void* hello, size_t length, void* context)
@@ -722,6 +787,7 @@ CarrierCallbacks carrierCallbacks = {
         .friend_added    = cbOnFriendAdded,
         .friend_removed  = cbOnFriendRemoved,
         .friend_message  = cbOnFriendMessage,
+        .friend_offline_message = cbOnFriendOfflineMessage,
         .friend_invite   = cbOnFriendInviteRquest,
         .group_invite    = cbOnGroupInvite,
         .group_callbacks = {
