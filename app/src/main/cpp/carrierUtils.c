@@ -301,9 +301,17 @@ static jobject newJavaObject(JNIEnv *env, const char *className, jclass *outClaz
     jobject jobj;
     if (!clazz) { logE("Java class '%s' not found", className); return NULL; }
     contor = (*env)->GetMethodID(env, clazz, "<init>", "()V");
-    if (!contor) { logE("Constructor of '%s' not found", className); return NULL; }
+    if (!contor) {
+        logE("Constructor of '%s' not found", className);
+        (*env)->DeleteLocalRef(env, clazz);
+        return NULL;
+    }
     jobj = (*env)->NewObject(env, clazz, contor);
-    if (!jobj) { logE("New '%s' object error", className); return NULL; }
+    if (!jobj) {
+        logE("New '%s' object error", className);
+        (*env)->DeleteLocalRef(env, clazz);
+        return NULL;
+    }
     *outClazz = clazz;
     return jobj;
 }
@@ -318,8 +326,10 @@ int newJavaClientInfo(JNIEnv *env, const CarrierClientInfo *info, jobject *jinfo
           setString(env, clazz, jobj, "setOsVersion", info->os_version) &&
           setString(env, clazz, jobj, "setAppVersion", info->app_version))) {
         (*env)->DeleteLocalRef(env, jobj);
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
+    (*env)->DeleteLocalRef(env, clazz);
     *jinfo = jobj;
     return 1;
 }
@@ -348,8 +358,10 @@ int newJavaProfileExt(JNIEnv *env, const CarrierProfileExt *ext, jobject *jext)
           setString(env, clazz, jobj, "setEns", ext->ens) &&
           setString(env, clazz, jobj, "setExtra", ext->extra))) {
         (*env)->DeleteLocalRef(env, jobj);
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
+    (*env)->DeleteLocalRef(env, clazz);
     *jext = jobj;
     return 1;
 }
@@ -378,21 +390,25 @@ int newJavaUserInfo(JNIEnv* env, const CarrierUserInfo* userInfo, jobject* juser
     contor = (*env)->GetMethodID(env, clazz, "<init>", "()V");
     if (!contor) {
         logE("Contructor UserInfo() not found");
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
     jobj = (*env)->NewObject(env, clazz, contor);
     if (!jobj) {
         logE("New class UserInfo object error");
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
     if (!setJavaUserInfo(env, clazz, jobj, userInfo)) {
         logE("Set UserInfo object's fields error");
         (*env)->DeleteLocalRef(env, jobj);
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
+    (*env)->DeleteLocalRef(env, clazz);
     *juserInfo = jobj;
     return 1;
 }
@@ -413,6 +429,7 @@ int newJavaPresenceStatus(JNIEnv* env, CarrierPresenceStatus status, jobject* jp
 
     rc = callStaticObjectMethod(env, clazz, "valueOf", "(I)"_W("PresenceStatus;"),
                                 &jobj, status);
+    (*env)->DeleteLocalRef(env, clazz);
     if (!rc) {
         logE("call static method PresenceStatus::valueOf error");
         return 0;
@@ -435,6 +452,7 @@ int newNativePresenceStatus(JNIEnv *env, jobject jpresence, CarrierPresenceStatu
     }
 
     rc = callIntMethod(env, clazz, jpresence, "value", "()I", &value);
+    (*env)->DeleteLocalRef(env, clazz);
     if (!rc) {
         logE("call method PresenceStatus::value error");
         return 0;
@@ -458,6 +476,7 @@ int newJavaConnectionStatus(JNIEnv* env, CarrierConnectionStatus status, jobject
 
     rc = callStaticObjectMethod(env, clazz, "valueOf", "(I)"_W("ConnectionStatus;"),
                                 &jobj, status);
+    (*env)->DeleteLocalRef(env, clazz);
     if (!rc) {
         logE("call static method ConnectionStatus::valueOf error");
         return 0;
@@ -485,11 +504,13 @@ int newJavaFriendInfo(JNIEnv* env, const CarrierFriendInfo* friendInfo, jobject*
     contor = (*env)->GetMethodID(env, clazz, "<init>", "()V");
     if (!contor) {
         logE("Contructor FriendInfo() not found");
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
     jobj = (*env)->NewObject(env, clazz, contor);
     if (!jobj) {
         logE("New class FriendInfo object error");
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
@@ -537,11 +558,13 @@ int newJavaFriendInfo(JNIEnv* env, const CarrierFriendInfo* friendInfo, jobject*
         goto errorExit;
     }
 
+    (*env)->DeleteLocalRef(env, clazz);
     *jfriendInfo = jobj;
     return 1;
 
 errorExit:
-    (*env)->DeleteGlobalRef(env, jobj);
+    (*env)->DeleteLocalRef(env, jobj);
+    (*env)->DeleteLocalRef(env, clazz);
     return 0;
 }
 
@@ -561,20 +584,27 @@ int newJavaGroupPeerInfo(JNIEnv* env, const CarrierGroupPeer* peer, jobject* jpe
     ctor = (*env)->GetMethodID(env, clazz, "<init>", "("_J("String;")_J("String;)V"));
     if (!ctor) {
         logE("Contructor GroupPeerInfo() not found");
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
     jname = (*env)->NewStringUTF(env, peer->name);
-    if (!jname)
+    if (!jname) {
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
+    }
 
     juserid = (*env)->NewStringUTF(env, peer->userid);
     if (!juserid) {
         (*env)->DeleteLocalRef(env, jname);
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
     jobj = (*env)->NewObject(env, clazz, ctor, jname, juserid);
+    (*env)->DeleteLocalRef(env, jname);
+    (*env)->DeleteLocalRef(env, juserid);
+    (*env)->DeleteLocalRef(env, clazz);
     if (!jobj) {
         logE("New class GroupPeerInfo object error");
         return 0;
@@ -601,6 +631,7 @@ int newJavaReceiptState(JNIEnv* env, CarrierReceiptState state, jobject* jstate)
 
     rc = callStaticObjectMethod(env, clazz, "valueOf", "(I)"_W("ReceiptState;"),
                                 &jobj, state);
+    (*env)->DeleteLocalRef(env, clazz);
     if (!rc) {
         logE("call static method ReceiptState::valueOf error");
         return 0;
@@ -629,10 +660,12 @@ int newJavaDate(JNIEnv* env, int64_t timestamp, jobject* jdate)
     ctor = (*env)->GetMethodID(env, clazz, "<init>", "(J)V");
     if (!ctor) {
         logE("Contructor GroupPeerInfo() not found");
+        (*env)->DeleteLocalRef(env, clazz);
         return 0;
     }
 
     jobj = (*env)->NewObject(env, clazz, ctor, timestamp/1000);
+    (*env)->DeleteLocalRef(env, clazz);
     if (!jobj) {
         logE("New class GroupPeerInfo object error");
         return 0;

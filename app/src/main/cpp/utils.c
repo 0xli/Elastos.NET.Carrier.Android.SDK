@@ -45,13 +45,34 @@ void setJvm(JavaVM* vm)
     javaVm = vm;
 }
 
-JNIEnv* attachJvm(int* newlyAttached)
+/* What attachJvm() did, so that detachJvm() can undo it. */
+#define ATTACHED 0x1
+#define FRAMED   0x2
+
+int pushLocalFrame(JNIEnv* env)
+{
+    if ((*env)->PushLocalFrame(env, 16) < 0) {
+        /* Out of memory. The callback still runs, only without its frame. */
+        logE("Push local frame error");
+        (*env)->ExceptionClear(env);
+        return 0;
+    }
+    return 1;
+}
+
+void popLocalFrame(JNIEnv* env, int pushed)
+{
+    if (pushed)
+        (*env)->PopLocalFrame(env, NULL);
+}
+
+JNIEnv* attachJvm(int* state)
 {
     JNIEnv* env = NULL;
     jint result = 0;
 
     assert(javaVm != NULL);
-    *newlyAttached = 0;
+    *state = 0;
 
     result = (*javaVm)->GetEnv(javaVm, (void**)&env, JNI_VERSION_1_6);
     switch(result) {
@@ -69,7 +90,7 @@ JNIEnv* attachJvm(int* newlyAttached)
                 logE("Attach current thread to JVM error (%d)", result);
             } else {
                 logV("Attached current thread to JVM in success");
-                *newlyAttached = 1;
+                *state = ATTACHED;
             }
             break;
         case JNI_ERR:
@@ -78,15 +99,19 @@ JNIEnv* attachJvm(int* newlyAttached)
             break;
     }
 
+    if (env && pushLocalFrame(env))
+        *state |= FRAMED;
+
     return env;
 }
 
-void detachJvm(JNIEnv* env, int needDetach)
+void detachJvm(JNIEnv* env, int state)
 {
     assert(javaVm);
-    (void)env;
 
-    if (needDetach)
+    popLocalFrame(env, state & FRAMED);
+
+    if (state & ATTACHED)
         (*javaVm)->DetachCurrentThread(javaVm);
 }
 
@@ -115,6 +140,8 @@ jmethodID getMethod(JNIEnv* env, jclass jcls, jobject jobj, const char* methodNa
     }
 
     jmethodID method = (*env)->GetMethodID(env, clazz, methodName, sig);
+    if (!jcls)
+        (*env)->DeleteLocalRef(env, clazz);
     if (!method) {
         logE("Get method %s with signature:%s error", methodName, sig);
         return NULL;

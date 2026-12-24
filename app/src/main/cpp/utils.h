@@ -37,8 +37,26 @@ int _getErrorCode(void);
 
 void setJvm(JavaVM* vm);
 
-JNIEnv* attachJvm(int* newlyAttached);
-void detachJvm(JNIEnv* env, int needDetach);
+/*
+ * Callbacks from the core run on threads that never return to Java: the thread
+ * of carrier_run() enters native code once and stays there. Android frees local
+ * references only when a native method returns, so there every reference that is
+ * not deleted stays until the app ends, and up to Android 13 each one makes the
+ * next callback slower (feedback#267). So every callback runs in a local frame:
+ * leaving it frees whatever the callback created.
+ *
+ * pushLocalFrame() returns 1 if popLocalFrame() has to pop, else 0.
+ */
+int pushLocalFrame(JNIEnv* env);
+void popLocalFrame(JNIEnv* env, int pushed);
+
+/*
+ * For a callback on any thread: attachJvm() also opens a local frame, and
+ * detachJvm() closes it. Pass *state on unchanged. Local references made in
+ * between are not valid after detachJvm().
+ */
+JNIEnv* attachJvm(int* state);
+void detachJvm(JNIEnv* env, int state);
 
 jclass findClass(JNIEnv* env, const char* className);
 

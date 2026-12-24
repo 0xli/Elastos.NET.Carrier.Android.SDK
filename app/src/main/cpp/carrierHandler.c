@@ -415,6 +415,7 @@ void cbOnFriendMessage(Carrier* carrier, const char* friendId, const void* messa
 
     (*hc->env)->DeleteLocalRef(hc->env, jfriendId);
     (*hc->env)->DeleteLocalRef(hc->env, jmessage);
+    (*hc->env)->DeleteLocalRef(hc->env, jdate);
 }
 
 /*
@@ -774,28 +775,104 @@ void cbOnPeerListChanged(Carrier *carrier, const char *groupid, void *context)
     (*hc->env)->DeleteLocalRef(hc->env, jgroupid);
 }
 
+/* What the core calls: the callback <cb> above inside a local frame, see utils.h. */
+#define FRAMED(type, cb, params, args)                      \
+    static type cb##Framed params                           \
+    {                                                       \
+        JNIEnv* env = ((HandlerContext*)context)->env;      \
+        int pushed = pushLocalFrame(env);                   \
+        type##_CALL(cb args);                               \
+        popLocalFrame(env, pushed);                         \
+        type##_RETURN;                                      \
+    }
+#define void_CALL(call)  call
+#define void_RETURN      return
+#define bool_CALL(call)  bool result = call
+#define bool_RETURN      return result
+
+FRAMED(void, cbOnIdle,
+       (Carrier* carrier, void* context),
+       (carrier, context))
+FRAMED(void, cbOnConnection,
+       (Carrier* carrier, CarrierConnectionStatus status, void* context),
+       (carrier, status, context))
+FRAMED(void, cbOnReady,
+       (Carrier* carrier, void* context),
+       (carrier, context))
+FRAMED(void, cbOnSelfInfoChanged,
+       (Carrier* carrier, const CarrierUserInfo* userInfo, void* context),
+       (carrier, userInfo, context))
+FRAMED(bool, cbFriendsIterated,
+       (Carrier* carrier, const CarrierFriendInfo* friendInfo, void* context),
+       (carrier, friendInfo, context))
+FRAMED(void, cbOnFriendConnectionChanged,
+       (Carrier *carrier, const char *friendId, CarrierConnectionStatus status, void *context),
+       (carrier, friendId, status, context))
+FRAMED(void, cbOnFriendInfoChanged,
+       (Carrier* carrier, const char* friendId, const CarrierFriendInfo* friendInfo, void* context),
+       (carrier, friendId, friendInfo, context))
+FRAMED(void, cbOnFriendPresence,
+       (Carrier* carrier, const char* friendId, CarrierPresenceStatus status, void* context),
+       (carrier, friendId, status, context))
+FRAMED(void, cbOnFriendRequest,
+       (Carrier* carrier, const char* userId, const CarrierUserInfo* userInfo, const char* hello, void* context),
+       (carrier, userId, userInfo, hello, context))
+FRAMED(void, cbOnFriendAdded,
+       (Carrier* carrier, const CarrierFriendInfo* friendInfo, void* context),
+       (carrier, friendInfo, context))
+FRAMED(void, cbOnFriendRemoved,
+       (Carrier* carrier, const char* friendId, void* context),
+       (carrier, friendId, context))
+FRAMED(void, cbOnFriendMessage,
+       (Carrier* carrier, const char* friendId, const void* message, size_t length, int64_t timestamp, bool isOffline, void* context),
+       (carrier, friendId, message, length, timestamp, isOffline, context))
+FRAMED(bool, cbOnFriendOfflineMessage,
+       (Carrier* carrier, const char* friendId, const void* message, size_t length, int64_t timestamp, void* context),
+       (carrier, friendId, message, length, timestamp, context))
+FRAMED(void, cbOnFriendInviteRquest,
+       (Carrier* carrier, const char* from, const char *bundle, const void* hello, size_t length, void* context),
+       (carrier, from, bundle, hello, length, context))
+FRAMED(void, cbOnGroupInvite,
+       (Carrier *carrier, const char *from, const void *cookie, size_t length, void *context),
+       (carrier, from, cookie, length, context))
+FRAMED(void, cbOnGroupConnected,
+       (Carrier *carrier, const char *groupid, void *context),
+       (carrier, groupid, context))
+FRAMED(void, cbOnGroupMessage,
+       (Carrier *carrier, const char *groupid, const char *from, const void *message, size_t length, void *context),
+       (carrier, groupid, from, message, length, context))
+FRAMED(void, cbOnGroupTitle,
+       (Carrier *carrier, const char *groupid, const char *from, const char *title, void *context),
+       (carrier, groupid, from, title, context))
+FRAMED(void, cbOnPeerName,
+       (Carrier *carrier, const char *groupid, const char *peerid, const char *peerName, void *context),
+       (carrier, groupid, peerid, peerName, context))
+FRAMED(void, cbOnPeerListChanged,
+       (Carrier *carrier, const char *groupid, void *context),
+       (carrier, groupid, context))
+
 CarrierCallbacks carrierCallbacks = {
-        .idle            = cbOnIdle,
-        .connection_status = cbOnConnection,
-        .ready           = cbOnReady,
-        .self_info       = cbOnSelfInfoChanged,
-        .friend_list     = cbFriendsIterated,
-        .friend_connection = cbOnFriendConnectionChanged,
-        .friend_info     = cbOnFriendInfoChanged,
-        .friend_presence = cbOnFriendPresence,
-        .friend_request  = cbOnFriendRequest,
-        .friend_added    = cbOnFriendAdded,
-        .friend_removed  = cbOnFriendRemoved,
-        .friend_message  = cbOnFriendMessage,
-        .friend_offline_message = cbOnFriendOfflineMessage,
-        .friend_invite   = cbOnFriendInviteRquest,
-        .group_invite    = cbOnGroupInvite,
+        .idle            = cbOnIdleFramed,
+        .connection_status = cbOnConnectionFramed,
+        .ready           = cbOnReadyFramed,
+        .self_info       = cbOnSelfInfoChangedFramed,
+        .friend_list     = cbFriendsIteratedFramed,
+        .friend_connection = cbOnFriendConnectionChangedFramed,
+        .friend_info     = cbOnFriendInfoChangedFramed,
+        .friend_presence = cbOnFriendPresenceFramed,
+        .friend_request  = cbOnFriendRequestFramed,
+        .friend_added    = cbOnFriendAddedFramed,
+        .friend_removed  = cbOnFriendRemovedFramed,
+        .friend_message  = cbOnFriendMessageFramed,
+        .friend_offline_message = cbOnFriendOfflineMessageFramed,
+        .friend_invite   = cbOnFriendInviteRquestFramed,
+        .group_invite    = cbOnGroupInviteFramed,
         .group_callbacks = {
-            .group_connected   = cbOnGroupConnected,
-            .group_message     = cbOnGroupMessage,
-            .group_title       = cbOnGroupTitle,
-            .peer_name         = cbOnPeerName,
-            .peer_list_changed = cbOnPeerListChanged
+            .group_connected   = cbOnGroupConnectedFramed,
+            .group_message     = cbOnGroupMessageFramed,
+            .group_title       = cbOnGroupTitleFramed,
+            .peer_name         = cbOnPeerNameFramed,
+            .peer_list_changed = cbOnPeerListChangedFramed
         }
 };
 

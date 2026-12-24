@@ -694,6 +694,7 @@ void messageReceiptCallback(uint32_t msgid, CarrierReceiptState state, void *con
     jobject jstate;
     jclass jclazz;
     jmethodID withError;
+    int pushed;
     /* The reason for an Error receipt is only valid inside this callback
      * (mailbox permits: ERROR_NOT_FRIEND when the recipient's mailbox refused
      * it), so read it before anything else can touch the thread's error. */
@@ -703,9 +704,11 @@ void messageReceiptCallback(uint32_t msgid, CarrierReceiptState state, void *con
     ARG(context, 1, jobject, jhandler);
     free(context);
 
+    pushed = pushLocalFrame(env);
+
     if (!newJavaReceiptState(env, state, &jstate)) {
         logE("Construct java ReceiptState object error");
-        return;
+        goto cleanup;
     }
 
     /* FriendMessageReceiptHandlerEx gets the error code; a plain
@@ -728,6 +731,9 @@ void messageReceiptCallback(uint32_t msgid, CarrierReceiptState state, void *con
     }
 
     (*env)->DeleteLocalRef(env, jstate);
+
+cleanup:
+    popLocalFrame(env, pushed);
     (*env)->DeleteGlobalRef(env, jhandler);
 }
 
@@ -799,6 +805,7 @@ void friendInviteRspCallback(Carrier* carrier, const char* from, const char *bun
     jstring jfrom = NULL;
     jstring jreason = NULL;
     jstring jdata = NULL;
+    int pushed;
 
     (void)carrier;
     (void)bundle;
@@ -806,6 +813,8 @@ void friendInviteRspCallback(Carrier* carrier, const char* from, const char *bun
     ARG(context, 0, JNIEnv*, env);
     ARG(context, 1, jobject, jhandler);
     free(context);
+
+    pushed = pushLocalFrame(env);
 
     jfrom = newJavaStringFromCString(env, from);
     if (!jfrom)
@@ -831,6 +840,7 @@ void friendInviteRspCallback(Carrier* carrier, const char* from, const char *bun
     if (jreason) (*env)->DeleteLocalRef(env, jreason);
 
 cleanup:
+    popLocalFrame(env, pushed);
     (*env)->DeleteGlobalRef(env, jhandler);
 }
 
